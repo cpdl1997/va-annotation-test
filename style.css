@@ -13,6 +13,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--fg);
   font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+#root:fullscreen { background: var(--bg); color: var(--fg); overflow: auto; }
 button { font: inherit; cursor: pointer; color: var(--fg); background: var(--panel);
   border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; }
 button:disabled { opacity: .45; cursor: not-allowed; }
