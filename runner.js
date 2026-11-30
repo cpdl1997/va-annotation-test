@@ -63,28 +63,38 @@
   // ---- keeps three <video> elements frame-aligned; the source is the master clock ----
   class SyncGroup {
     constructor(vids, onProgress) {
-      this.vids = vids; this.onProgress = onProgress; this.timer = null;
+      this.vids = vids; this.onProgress = onProgress; this.timer = null; this.playRequest = 0;
       this.played = [0, 0, 0]; this.last = [0, 0, 0]; this.stalls = 0; this.fixes = 0; this.lastTick = 0;
       vids.forEach((v) => { v.loop = true; v.muted = true; v.playsInline = true; });
     }
     async start(keepPos) {   // keepPos: continue from the source clip's current position (resume) instead of the beginning
       this.stopTimer();
+      const request = ++this.playRequest;
       const pos = keepPos ? this.vids[0].currentTime : 0;
-      await Promise.all(this.vids.map((v) => waitForMedia(v, "canplaythrough", () => v.readyState >= 4)));
-      if (this.destroyed) return false;
-      this.vids.forEach((v) => { v.pause(); v.playbackRate = 1; v.currentTime = pos; });
-      await Promise.all(this.vids.map((v) => waitForMedia(v, "seeked", () => !v.seeking)));
-      if (this.destroyed) return false;
-      try { await Promise.all(this.vids.map((v) => v.play())); } catch (e) {
-        if (e.name === "NotAllowedError") return false;   // browser requires a click
+      let timeout;
+      try {
+        // Call play() on each tile in the click handler. Firefox can require
+        // user activation before it will buffer enough to fire canplaythrough.
+        const starts = this.vids.map(v => {
+          v.playbackRate = 1;
+          if (Math.abs(v.currentTime - pos) > 0.015) v.currentTime = pos;
+          return v.play();
+        });
+        await Promise.race([Promise.all(starts), new Promise((_,reject)=>{
+          timeout=setTimeout(()=>reject(new Error("Playback timed out")),20000);
+        })]);
+      } catch (e) {
+        if (request !== this.playRequest) return;
+        this.pause();
+        if (e.name === "NotAllowedError") return false;
         throw e;
-      }
-      if (this.destroyed) return false;
+      } finally { clearTimeout(timeout); }
+      if (request !== this.playRequest) return;
       this.last = this.vids.map((v) => v.currentTime); this.lastTick = performance.now();
       this.timer = setInterval(() => this.tick(), 200);
       return true;
     }
-    pause() { this.stopTimer(); this.vids.forEach((v) => v.pause()); }
+    pause() { this.playRequest++; this.stopTimer(); this.vids.forEach((v) => v.pause()); }
     stopTimer() { if (this.timer) { clearInterval(this.timer); this.timer = null; } }
     drift() {
       const m = this.vids[0]; const dur = m.duration || 1;
@@ -107,7 +117,7 @@
       });
       this.onProgress(Math.min(...this.played) / dur);
     }
-    destroy() { this.destroyed = true; this.stopTimer(); this.vids.forEach((v) => { v.pause(); v.removeAttribute("src"); v.load(); }); }
+    destroy() { this.pause(); this.vids.forEach((v) => { v.pause(); v.removeAttribute("src"); v.load(); }); }
   }
 
   // ---- layout: [Left edit] [Original] [Right edit] in one row, all the same size, as large as the viewport allows, then scaled by the slider.
@@ -317,7 +327,7 @@
       this.userPaused = false; this.el.pp.textContent = "Pause";
       try {
         const ok = await group.start(keepPos);
-        if (group !== this.group || this.finished) return;
+        if (group !== this.group || this.finished || ok===undefined) return;
         this.loadingClips = false;
         if (!ok) this.el.startover.classList.add("show");
       } catch (e) { if (group === this.group && !this.finished) this.showErr("Videos could not be played."); }

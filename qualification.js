@@ -51,16 +51,17 @@ window.runQualification = function ({container, initial, media, send, onDone}) {
     } else if (state.stage === "vision") {
       heading("Check your viewing setup");
       if (state.attempt === 2) para("Please check your display setup and try once more. You may also finish here if the display is unsuitable.");
-      para("Use your normal display colours, disable night tint, and sit 60 cm from the screen. Match the line to the long edge of a standard payment card (85.6 mm), or use a ruler. Keep the card in your hand. Nothing is photographed.");
+      const calibration=make("div"); page.append(calibration);
+      calibration.append(make("p","Use your normal display colours, disable night tint, and sit 60 cm from the screen. Match the line to the long edge of a standard payment card (85.6 mm), or use a ruler. Keep the card in your hand. Nothing is photographed."));
       const slider = make("input"); slider.type = "range"; slider.min = "150"; slider.max = "720"; slider.value = "324";
-      const label = make("label","Adjust line width "); label.append(slider); page.append(label);
-      const line = make("div"); line.className = "reference-line"; page.append(line);
+      const label = make("label","Adjust line width "); label.append(slider); calibration.append(label);
+      const line = make("div"); line.className = "reference-line"; calibration.append(line);
       function resize() { line.style.width = slider.value + "px"; }
       slider.oninput = resize; resize();
       const panels = make("div"); page.append(panels);
       const ringAnswers = [];
       button(actions,"I have matched the line",()=>{
-        actions.replaceChildren(); slider.disabled = true;
+        actions.replaceChildren(); calibration.remove();
         const diameter = 5 * 600 * Math.tan(Math.PI * 1.5 / (180*60)) * Number(slider.value) / 85.6;
         function ring() {
           panels.replaceChildren();
@@ -82,11 +83,12 @@ window.runQualification = function ({container, initial, media, send, onDone}) {
         function plates() {
           panels.replaceChildren();
           panels.append(make("p","Enter the number you see in each picture. Enter X if you cannot make out a number."));
+          const grid=make("div"); grid.className="vision-pictures"; panels.append(grid);
           const fields = state.images.map((name,i)=>{
             const box = make("label","Picture " + (i+1));
             const img = make("img"); img.referrerPolicy="no-referrer"; img.src = name.startsWith("https://") ? name : media+name; img.alt = "Coloured dot pattern "+(i+1);
             img.className="vision-plate"; const input = make("input"); input.maxLength=3; input.autocomplete="off";
-            box.append(img,input); panels.append(box); return {input,img};
+            box.className="vision-picture"; box.append(img,input); grid.append(box); return {input,img};
           });
           button(actions,"Continue",()=>{
             if(fields.some(f=>!f.img.complete || !f.img.naturalWidth)) {status.textContent="A picture has not loaded. Reload or use the technical exit.";return;}
@@ -166,13 +168,19 @@ window.runQualification = function ({container, initial, media, send, onDone}) {
       const strip = make("div"); strip.className="qualification-videos"; page.append(strip);
       const videos = {};
       for (const [key,label] of [["left","Left edit"],["source","Original"],["right","Right edit"]]) {
-        const tile=make("div"), video=make("video"); video.muted=true; video.playsInline=true; video.loop=true;
+        const tile=make("div"), video=make("video"); video.muted=true; video.playsInline=true; video.loop=true; video.preload="auto";
         video.src=media+t[key]; tile.append(make("strong",label),video); strip.append(tile); videos[key]=video;
       }
       let choice=prior?.choice, fact=prior?.fact, watched=!!prior, paused=false;
       const controls = make("div"); controls.className="qual-options"; page.append(controls);
-      const playback = button(controls,"Pause",()=>{if(busy)return; if(paused) play(true); else {group.pause();paused=true;playback.textContent="Play";}});
+      let resumeOnReturn=false;
+      const playback = button(controls,"Pause",()=>{
+        if(busy)return;
+        if(paused) play(true);
+        else {current.pause(); paused=true; playback.textContent="Play"; playbackStatus.textContent="Paused. Select Play to continue.";}
+      });
       button(controls,"Replay",()=>play(false));
+      const playbackStatus=make("p"); playbackStatus.setAttribute("role","status"); controls.after(playbackStatus);
       para("Which edit better follows the instruction, keeps the rest of the original, and looks natural throughout?");
       const answers = make("div"); answers.className="qual-options"; page.append(answers);
       const sides = ["left","right"].map(side=>button(answers,side==="left"?"Left edit":"Right edit",()=>{choice=side;refresh();}));
@@ -194,22 +202,33 @@ window.runQualification = function ({container, initial, media, send, onDone}) {
         next.disabled=!watched || !choice || (t.question && !fact);
       }
       group = new window.StudySyncGroup([videos.source,videos.left,videos.right],loops=>{
-        if (!watched && loops >= .99) {watched=true;status.textContent="";refresh();}
+        if (!watched && loops >= .99) {watched=true;playbackStatus.textContent="";refresh();}
       });
       const current=group;
       async function play(keep) {
+        paused=false; playback.textContent="Pause";
+        playbackStatus.textContent="Starting all three videos…";
+        if(!keep) Object.values(videos).forEach(v=>{if(v.error || v.readyState<2)v.load();});
         try {
           const ok=await current.start(keep);
-          if(group!==current)return;
+          if(group!==current || ok===undefined)return;
           paused=!ok; playback.textContent=ok?"Pause":"Play";
-          status.textContent=ok?(watched?"":"Watch the full clip before choosing."): "Select Play to start all three videos.";
+          playbackStatus.textContent=ok?(watched?"":"Watch the full clip before choosing."):"Select Play to start all three videos.";
         } catch {
           if(group!==current)return;
-          paused=true;playback.textContent="Play";status.textContent="A video did not load. Select Replay to retry, or use the technical exit.";
-          Object.values(videos).forEach(v=>{if(v.error)v.load();});
+          paused=true;playback.textContent="Play";playbackStatus.textContent="Playback stopped. Select Replay to reload the clips and try again.";
+          Object.values(videos).forEach(v=>v.load());
         }
       }
-      const visible=()=>{if(document.hidden){current.pause();paused=true;playback.textContent="Play";}};
+      const visible=()=>{
+        if(document.hidden){
+          resumeOnReturn=!paused;
+          current.pause();paused=true;playback.textContent="Play";
+          if(resumeOnReturn) playbackStatus.textContent="Paused while this tab is hidden.";
+        } else if(resumeOnReturn){
+          resumeOnReturn=false;play(true);
+        }
+      };
       document.addEventListener("visibilitychange",visible);
       disposeScreen=()=>document.removeEventListener("visibilitychange",visible);
       refresh();play(false);

@@ -89,5 +89,8 @@ button.chosen { outline: 3px solid var(--accent); }
 .qualification fieldset label { display: block; margin: .35rem; }
 .reference-line { height: 6px; background: currentColor; margin: 1rem 0; }
 .ring-field { background: white; width: 100%; height: 80px; display: grid; place-items: center; }
-.vision-plate { display: block; width: min(210px,45vw); height: auto; }
+.vision-pictures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 210px)); gap: 1.5rem; }
+.vision-picture { display: grid; gap: .5rem; align-content: start; }
+.vision-plate { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; }
+.vision-picture input { width: 100%; padding: .4rem .6rem; font: inherit; }
 .qualification details { margin-top: 1.5rem; }
