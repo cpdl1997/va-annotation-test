@@ -24,6 +24,9 @@
     root.querySelector("#go").onclick = () => res();
   });
 
+  if(S.ALLOW_DEV && q.has("qt") && q.get("qt") !== "1"){
+    message("<h2>Unknown qualification link</h2><p>Use qt=1 for qualification only, or remove qt for the combined study. Keep your test ID to resume your saved visit.</p>");return;
+  }
   let pid = q.get("PROLIFIC_PID") || (dev && S.BACKEND === "local" ? "dev_local" : "");
   if (S.ALLOW_DEV && (!/^(dev|test)[a-z0-9_-]{0,60}$/i.test(pid) || q.has("SESSION_ID") || q.has("STUDY_ID"))) {
     message("<h2>This preview takes synthetic test IDs only.</h2>"); return;
@@ -74,6 +77,7 @@
   if (started.status === "qualification") {
     const result = await new Promise(resolve => window.runQualification({
       container:root, initial:started.qualification, media:S.VIDEO_BASE_URL,
+      allowDemoSeek:S.ALLOW_DEV && q.get("demoSeek")==="1",
       send:async input=>{
         const reply = await api.qualify(input);
         return {...reply.qualification, admitted:reply.admitted, code:reply.code};

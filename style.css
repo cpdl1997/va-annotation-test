@@ -94,3 +94,7 @@ button.chosen { outline: 3px solid var(--accent); }
 .vision-plate { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; }
 .vision-picture input { width: 100%; padding: .4rem .6rem; font: inherit; }
 .qualification details { margin-top: 1.5rem; }
+
+.instruction-player video { display:block; width:100%; max-height:78vh; object-fit:contain; }
+.instruction-player:fullscreen { background:var(--bg); display:grid; align-content:center; }
+.instruction-player progress { align-self:center; }

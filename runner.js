@@ -64,7 +64,7 @@
   class SyncGroup {
     constructor(vids, onProgress) {
       this.vids = vids; this.onProgress = onProgress; this.timer = null; this.playRequest = 0;
-      this.played = [0, 0, 0]; this.last = [0, 0, 0]; this.stalls = 0; this.fixes = 0; this.lastTick = 0;
+      this.played = [0, 0, 0]; this.last = [0, 0, 0]; this.stalls = 0; this.fixes = 0; this.lastTick = 0; this.lastSeek = [0,0,0];
       vids.forEach((v) => { v.loop = true; v.muted = true; v.playsInline = true; });
     }
     async start(keepPos) {   // keepPos: continue from the source clip's current position (resume) instead of the beginning
@@ -111,8 +111,11 @@
       });
       this.drift().forEach((d, k) => {
         const v = this.vids[k + 1];
-        if (Math.abs(d) > 0.08) { v.currentTime = m.currentTime; v.playbackRate = 1; this.fixes++; }
-        else if (Math.abs(d) > 0.02) v.playbackRate = d > 0 ? 0.98 : 1.02;
+        if (v.seeking || m.seeking || v.readyState<2 || m.readyState<2) return;
+        if (Math.abs(d) > 0.25 && now-this.lastSeek[k+1]>1000) {
+          v.currentTime=m.currentTime; v.playbackRate=1; this.lastSeek[k+1]=now; this.fixes++;
+        }
+        else if (Math.abs(d)>0.04) v.playbackRate=Math.max(.94,Math.min(1.06,1-d*.5));
         else v.playbackRate = 1;
       });
       this.onProgress(Math.min(...this.played) / dur);
@@ -413,9 +416,10 @@
       this.el.submit.disabled = true; this.el.hint.textContent = "Saving…";
       const r = await this.session.api.finish({ early: early || !!this.earlyOk });
       if (r.ok) { this.finished = true; ++this.nav; clearTimeout(this.mediaRetry); if (this.group) this.group.destroy(); this.onFinished(r, { early, answered: this.st.filter((s, k) => this.isComplete(k)).length, total: this.trials.length }); return; }
-      const miss = (r.missing || []).map((id) => this.trials.findIndex((t) => t.id === id)).filter((k) => k >= 0);
+      const missing = new Set(r.missing || []);
+      const firstMissing = this.trials.findIndex(t => missing.has(t.id));
       this.refresh();
-      if (miss.length) { this.el.hint.textContent = "Some trials are still unanswered."; this.go(miss[0]); }
+      if (firstMissing >= 0) { await this.go(firstMissing); this.el.net.textContent = "Submission is incomplete. Please answer trial " + (firstMissing+1) + " and its required questions."; }
       else this.el.hint.textContent = "Could not save yet (" + (r.error || "network") + "). Please try again in a moment.";
     }
 
@@ -431,6 +435,7 @@
     }
   }
 
+  window.StudyClipCache = ClipCache;
   window.StudySyncGroup = SyncGroup;
   window.startRunner = (opts) => { const r = new Runner(opts); window.__runner = r; return r; };
 })();

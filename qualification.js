@@ -1,5 +1,5 @@
 // Participant UI. Public state contains only the current screen and its available choices.
-window.runQualification = function ({container, initial, media, send, onDone}) {
+window.runQualification = function ({container, initial, media, send, onDone, allowDemoSeek=false}) {
   const directions = ["Right", "Upper right", "Up", "Upper left", "Left", "Lower left", "Down", "Lower right"];
   const make = (tag, text) => {
     const el = document.createElement(tag);
@@ -40,6 +40,39 @@ window.runQualification = function ({container, initial, media, send, onDone}) {
       } catch (e) {
         status.textContent = "Could not continue. " + e.message + " Your selections are still here.";
       } finally { busy = false; page.removeAttribute("aria-busy"); }
+    }
+    function instructionVideo(parent,onComplete) {
+      const frame=make("div"), video=make("video");
+      frame.className="instruction-player"; parent.append(frame); frame.append(video);
+      video.playsInline=true; video.preload=onComplete?"auto":"none"; video.src=media+state.demo;
+      video.controls=allowDemoSeek;
+      function watched() {
+        const ranges=video.played;
+        return ranges.length && ranges.start(0)<0.15 ? ranges.end(0) : 0;
+      }
+      if (!allowDemoSeek) {
+        video.disablePictureInPicture=true;
+        const controls=make("div"); controls.className="qual-options";frame.append(controls);
+        const toggle=button(controls,"Play video",()=>{
+          if(video.paused) video.play().catch(()=>{status.textContent="Playback could not start. Select Play video to retry.";});
+          else video.pause();
+        });
+        video.onplay=()=>{toggle.textContent="Pause video";};
+        video.onpause=()=>{toggle.textContent=video.ended?"Replay video":"Play video";};
+        video.onratechange=()=>{if(video.playbackRate!==1)video.playbackRate=1;};
+        video.onseeking=()=>{const end=watched(); if(video.currentTime>end+0.15)video.currentTime=end;};
+        const progress=make("progress");progress.max=1;progress.value=0;
+        progress.setAttribute("aria-label","Instruction video playback progress"); controls.append(progress);
+        video.ontimeupdate=()=>{if(video.duration)progress.value=video.currentTime/video.duration;};
+        if(document.fullscreenEnabled)button(controls,"Full screen",()=>frame.requestFullscreen().catch(()=>{}));
+        const visible=()=>{if(document.hidden)video.pause();};
+        document.addEventListener("visibilitychange",visible);
+        disposeScreen=()=>{document.removeEventListener("visibilitychange",visible);video.pause();};
+      }
+      video.onended=()=>{
+        if(onComplete && (allowDemoSeek || watched()>=video.duration-0.25))onComplete(watched());
+      };
+      video.onerror=()=>{status.textContent="The demo could not load. Reload or use the technical exit.";};
     }
     if (state.stage === "entry") {
       heading("Before you watch");
@@ -101,11 +134,10 @@ window.runQualification = function ({container, initial, media, send, onDone}) {
     } else if (state.stage === "demo") {
       heading("1 of 7 · Video demo");
       para("Watch three worked examples. The captions explain the choice on the second playback. You can replay or use full screen.");
-      const demo=make("video"); demo.controls=true; demo.playsInline=true; demo.src=media+state.demo;
-      demo.style.width="100%"; page.append(demo);
-      const next=button(actions,"Continue to rules",()=>save({action:"continue"})); next.disabled=true;
-      demo.onended=()=>{next.disabled=false;};
-      demo.onerror=()=>{status.textContent="The demo could not load. Reload this page or use the technical exit.";};
+      let watchedSeconds=0;
+      const next=button(actions,"Continue to rules",()=>save({action:"continue",watchedSeconds,demoSeek:allowDemoSeek}));
+      next.disabled=true;
+      instructionVideo(page,seconds=>{watchedSeconds=seconds;next.disabled=false;});
     } else if (state.stage === "rules") {
       heading("2 of 7 · Rules and guidelines");
       para("Read the requested change. Use the original in the middle as your reference. Watch both edits through to the end.");
@@ -147,7 +179,7 @@ window.runQualification = function ({container, initial, media, send, onDone}) {
       heading("5 of 7 · Questions about the instruction video");
       para(state.retry?"Review the demo and try the three questions again.":"Answer all three. You may replay the demonstration.");
       const details=make("details");details.append(make("summary","Replay instruction video"));
-      const video=make("video"); video.controls=true;video.style.width="100%";video.preload="none";video.src=media+state.demo;details.append(video);page.append(details);
+      instructionVideo(details);page.append(details);
       const choices=[];
       for(const [i,q] of state.questions.entries()){
         const field=make("fieldset");field.append(make("legend",q.q));page.append(field);
@@ -169,17 +201,17 @@ window.runQualification = function ({container, initial, media, send, onDone}) {
       const videos = {};
       for (const [key,label] of [["left","Left edit"],["source","Original"],["right","Right edit"]]) {
         const tile=make("div"), video=make("video"); video.muted=true; video.playsInline=true; video.loop=true; video.preload="auto";
-        video.src=media+t[key]; tile.append(make("strong",label),video); strip.append(tile); videos[key]=video;
+        tile.append(make("strong",label),video); strip.append(tile); videos[key]=video;
       }
       let choice=prior?.choice, fact=prior?.fact, watched=!!prior, paused=false;
       const controls = make("div"); controls.className="qual-options"; page.append(controls);
       let resumeOnReturn=false;
       const playback = button(controls,"Pause",()=>{
         if(busy)return;
-        if(paused) play(true);
+        if(paused) {if(videos.source.getAttribute("src"))play(true);else loadClips();}
         else {current.pause(); paused=true; playback.textContent="Play"; playbackStatus.textContent="Paused. Select Play to continue.";}
       });
-      button(controls,"Replay",()=>play(false));
+      const replay=button(controls,"Replay",()=>videos.source.getAttribute("src") ? play(false) : loadClips());
       const playbackStatus=make("p"); playbackStatus.setAttribute("role","status"); controls.after(playbackStatus);
       para("Which edit better follows the instruction, keeps the rest of the original, and looks natural throughout?");
       const answers = make("div"); answers.className="qual-options"; page.append(answers);
@@ -205,10 +237,30 @@ window.runQualification = function ({container, initial, media, send, onDone}) {
         if (!watched && loops >= .99) {watched=true;playbackStatus.textContent="";refresh();}
       });
       const current=group;
+      const cache=location.protocol==="file:" ? null : new window.StudyClipCache(media);
+      async function loadClips(){
+        playback.disabled=true; replay.disabled=true;
+        playbackStatus.textContent="Loading all three clips…";
+        const keys=["source","left","right"];
+        try {
+          const urls=await Promise.all(keys.map(k=>cache ? cache.get(t[k]) : media+t[k]));
+          if(current!==group)return;
+          if(urls.some(url=>!url))throw new Error("Offline");
+          keys.forEach((k,i)=>{videos[k].src=urls[i];});
+          if(!document.hidden)play(false);
+          else {resumeOnReturn=true; paused=true;playback.textContent="Play";}
+        } catch {
+          if(current!==group)return;
+          playbackStatus.textContent="Clips could not load. Reconnect and select Replay.";
+          paused=true;playback.textContent="Play";
+        } finally {
+          if(current===group){playback.disabled=false;replay.disabled=false;}
+        }
+      }
       async function play(keep) {
         paused=false; playback.textContent="Pause";
         playbackStatus.textContent="Starting all three videos…";
-        if(!keep) Object.values(videos).forEach(v=>{if(v.error || v.readyState<2)v.load();});
+        if(!keep) Object.values(videos).forEach(v=>{if(v.error)v.load();});
         try {
           const ok=await current.start(keep);
           if(group!==current || ok===undefined)return;
@@ -225,13 +277,13 @@ window.runQualification = function ({container, initial, media, send, onDone}) {
           resumeOnReturn=!paused;
           current.pause();paused=true;playback.textContent="Play";
           if(resumeOnReturn) playbackStatus.textContent="Paused while this tab is hidden.";
-        } else if(resumeOnReturn){
+        } else if(resumeOnReturn && videos.source.getAttribute("src")){
           resumeOnReturn=false;play(true);
         }
       };
       document.addEventListener("visibilitychange",visible);
-      disposeScreen=()=>document.removeEventListener("visibilitychange",visible);
-      refresh();play(false);
+      disposeScreen=()=>{document.removeEventListener("visibilitychange",visible);cache?.retain(new Set());};
+      refresh();loadClips();
     } else if (state.stage === "feedback") {
       heading("Practice feedback");
       para("In this example the "+state.side+" edit fits the instruction better. "+state.evidence);
