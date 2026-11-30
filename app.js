@@ -39,18 +39,19 @@
 
   const session = {
     pid, study_id: q.get("STUDY_ID") || "", session_id: q.get("SESSION_ID") || "",
-    client: { ua: navigator.userAgent, screen: [screen.width, screen.height], dpr: window.devicePixelRatio, webdriver: !!navigator.webdriver }
+    client: { study_started_local: studyUI.localTime(), ua: navigator.userAgent, screen: [screen.width, screen.height], dpr: window.devicePixelRatio, webdriver: !!navigator.webdriver }
   };
   const api = makeBackend(session); session.api = api;
 
   await page(`<h2>Information and consent</h2>
     <p><b>Purpose.</b> This is a research study on how people judge the quality of AI-edited videos. You will compare pairs of edited videos made from the same source video and an editing instruction, and choose which edit is better.</p>
     <p><b>What you will do.</b> Watch short video clips and answer a few simple questions for each comparison, on a desktop or laptop computer. For a visit with qualification, allow up to 30 minutes including a break. The Prolific listing gives the estimate and reward for your visit. A qualification visit includes a viewing check, a captioned demonstration, rules and edge cases, equipment questions, three questions about the demo, and nine scored comparisons. The colour pictures in the online viewing check load from the P.910 authors’ hosting. Three of those also ask about a visible detail. Some qualification clips contain changes made by the research team to illustrate a specific difference. You can replay the videos.</p>
-    <p><b>Your data.</b> We record your Prolific ID, your study and submission IDs, qualification outcomes (including viewing-check pass/fail when applicable), your answers and revisions, viewing time, operating system, browser, display resolution, screen size, audio equipment, and interaction counts such as mouse movements, key presses and switching tabs. We do not record audio, video or images of you. Your data is stored securely, used only for research, and your Prolific ID is removed or replaced by a code before any results are shared or published.</p>
+    <p><b>Your data.</b> We record your Prolific ID, your study and submission IDs, qualification outcomes (including viewing-check pass/fail when applicable), your answers and revisions, time spent on comparisons, left and right button click counts, local dates and times (with UTC offset) for study milestones and answers, operating system, browser, display resolution, screen size, audio equipment, and interaction counts such as mouse movements, key presses and switching tabs. We do not record audio, video or images of you. Your data is stored securely, used only for research, and your Prolific ID is removed or replaced by a code before any results are shared or published.</p>
     <p><b>Voluntary participation.</b> You must be 18 or older. Taking part is voluntary and you may stop at any time by closing this window; payment follows Prolific's rules for partial or incomplete submissions. Some viewers may experience eye strain or discomfort from edited motion. Pause or stop at any time. Please take a break between qualification and the main comparisons. Completing the skill test earns the advertised first-visit reward regardless of your score. Technical problems can be reported for payment review through Prolific.</p>
     <p><b>Questions.</b> Contact the research team through Prolific messaging.</p>
     <p>By clicking the button below you confirm that you are 18 or older, have read this information, and agree to take part.</p>`, "I agree and continue");
-  session.client.consent_version = "2026-11-30-fixed-qt";
+  session.client.consent_version = "2026-11-30-study-timing";
+  session.client.consent_local = studyUI.localTime();
   session.client.consent_at = new Date().toISOString();
   await page(`<h2>Instructions</h2>
     <p>Each trial shows an original <b>source video</b> (amber frame, always in the middle), an <b>editing instruction</b>, and two edited versions, the <b>left</b> and <b>right</b> videos (blue frames).
@@ -76,7 +77,7 @@
 
   if (started.status === "qualification") {
     const result = await new Promise(resolve => window.runQualification({
-      container:root, initial:started.qualification, media:S.VIDEO_BASE_URL,
+      container:root, draftKey:started.draftKey, initial:started.qualification, media:S.VIDEO_BASE_URL,
       allowDemoSeek:S.ALLOW_DEV && q.get("demoSeek")==="1",
       send:async input=>{
         const reply = await api.qualify(input);

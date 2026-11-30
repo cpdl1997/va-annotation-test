@@ -1,5 +1,5 @@
 // Participant UI. Public state contains only the current screen and its available choices.
-window.runQualification = function ({container, initial, media, send, onDone, allowDemoSeek=false}) {
+window.runQualification = function ({container, initial, media, send, onDone, draftKey, allowDemoSeek=false}) {
   const directions = ["Right", "Upper right", "Up", "Upper left", "Left", "Lower left", "Down", "Lower right"];
   const make = (tag, text) => {
     const el = document.createElement(tag);
@@ -34,7 +34,11 @@ window.runQualification = function ({container, initial, media, send, onDone, al
       page.setAttribute("aria-busy","true");
       status.textContent = "Saving…";
       try {
-        state = await send({revision:state.revision, ...fields});
+        const revision = state.revision;
+        state = await send({revision, saved_local:window.studyUI.localTime(), ...fields});
+        if (draftKey && state.revision !== revision) {
+          try { sessionStorage.removeItem(draftKey); } catch {}
+        }
         busy = false;
         render();
       } catch (e) {
@@ -80,7 +84,7 @@ window.runQualification = function ({container, initial, media, send, onDone, al
       para("Continue only if you are 18 or older, can read the English instructions, have normal or corrected-to-normal vision, have no colour vision deficiency, and have no history of seizures triggered by flashing lights or patterns. If any condition does not apply or you are unsure, you may finish here before seeing any footage.");
       button(actions,"I meet these conditions",()=>save({action:"entry",eligible:true}));
       button(actions,"Finish here",()=>save({action:"entry",eligible:false}));
-      if (document.fullscreenEnabled) button(actions,"Use full screen",()=>container.requestFullscreen().catch(()=>{}));
+      if (document.fullscreenEnabled) button(actions,"Use full screen",()=>(container.closest("#study-shell") || container).requestFullscreen().catch(()=>{}));
     } else if (state.stage === "vision") {
       heading("Check your viewing setup");
       if (state.attempt === 2) para("Please check your display setup and try once more. You may also finish here if the display is unsuitable.");
@@ -203,7 +207,26 @@ window.runQualification = function ({container, initial, media, send, onDone, al
         const tile=make("div"), video=make("video"); video.muted=true; video.playsInline=true; video.loop=true; video.preload="auto";
         tile.append(make("strong",label),video); strip.append(tile); videos[key]=video;
       }
-      let choice=prior?.choice, fact=prior?.fact, watched=!!prior, paused=false;
+      let draft;
+      if (draftKey) {
+        try { draft = JSON.parse(sessionStorage.getItem(draftKey)); } catch {}
+        if (draft?.revision !== state.revision) draft = null;
+      }
+      const stats = {...(prior?.stats || {}), ...(draft?.stats || {})};
+      stats.sample_opened_local ??= window.studyUI.localTime();
+      stats.left_clicks ??= 0;
+      stats.right_clicks ??= 0;
+      const previousMs = stats.visible_ms || 0;
+      const clock = window.studyUI.visibleClock();
+      let choice=draft?.choice ?? prior?.choice, fact=draft?.fact ?? prior?.fact, watched=!!prior, paused=false;
+      function remember() {
+        stats.visible_ms = previousMs + clock.read();
+        if (draftKey) {
+          try { sessionStorage.setItem(draftKey, JSON.stringify({revision:state.revision, stats, choice, fact})); } catch {}
+        }
+      }
+      remember();
+      window.addEventListener("pagehide", remember);
       const controls = make("div"); controls.className="qual-options"; page.append(controls);
       let resumeOnReturn=false;
       const playback = button(controls,"Pause",()=>{
@@ -215,18 +238,24 @@ window.runQualification = function ({container, initial, media, send, onDone, al
       const playbackStatus=make("p"); playbackStatus.setAttribute("role","status"); controls.after(playbackStatus);
       para("Which edit better follows the instruction, keeps the rest of the original, and looks natural throughout?");
       const answers = make("div"); answers.className="qual-options"; page.append(answers);
-      const sides = ["left","right"].map(side=>button(answers,side==="left"?"Left edit":"Right edit",()=>{choice=side;refresh();}));
+      const sides = ["left","right"].map(side=>button(answers,side==="left"?"Left edit":"Right edit",()=>{
+        if (busy || !watched) return;
+        stats[side+"_clicks"]++;
+        stats.last_click_local = window.studyUI.localTime();
+        stats.first_click_local ??= stats.last_click_local;
+        choice=side; remember(); refresh();
+      }));
       const factArea = make("div"); page.append(factArea);
       const radios = [];
       if (t.question) {
         const field=make("fieldset");field.append(make("legend",t.question));factArea.append(field);
         t.options.forEach(option=>{
           const label=make("label"), inp=make("input"); inp.type="radio";inp.name="observation";
-          inp.checked=fact===option;inp.onchange=()=>{fact=option;refresh();};
+          inp.checked=fact===option;inp.onchange=()=>{fact=option;remember();refresh();};
           label.append(inp,document.createTextNode(" "+option));field.append(label);radios.push(inp);
         });
       }
-      const next = button(actions,state.practice?"Check my answer":"Save comparison",()=>save({action:"answer",choice,fact}));
+      const next = button(actions,state.practice?"Check my answer":"Save comparison",()=>{remember();save({action:"answer",choice,fact,stats:{...stats}});});
       function refresh() {
         sides.forEach((b,i)=>{b.disabled=!watched;b.setAttribute("aria-pressed",String(choice===["left","right"][i]));});
         factArea.hidden=!choice;
@@ -282,7 +311,11 @@ window.runQualification = function ({container, initial, media, send, onDone, al
         }
       };
       document.addEventListener("visibilitychange",visible);
-      disposeScreen=()=>{document.removeEventListener("visibilitychange",visible);cache?.retain(new Set());};
+      disposeScreen=()=>{
+        window.removeEventListener("pagehide", remember);
+        clock.stop();
+        document.removeEventListener("visibilitychange",visible);cache?.retain(new Set());
+      };
       refresh();loadClips();
     } else if (state.stage === "feedback") {
       heading("Practice feedback");

@@ -210,8 +210,7 @@
         if (document.hidden) { this.st[this.i].tele.hidden++; if (this.group) this.group.pause(); }
         else if (this.group && !this.userPaused && !this.finished) this.startPlayback(true);
       });
-      this.lastActive = performance.now();
-      setInterval(() => { const n = performance.now(); if (!document.hidden && !this.finished) this.st[this.i].active_ms += n - this.lastActive; this.lastActive = n; }, 250);
+
       setInterval(() => { if (!document.hidden && !this.finished) this.session.api.heartbeat(); }, S.HEARTBEAT_MS);
       window.addEventListener("beforeunload", (e) => { if (!this.finished) { e.preventDefault(); e.returnValue = ""; } });
       const firstOpen = this.st.findIndex((_, k) => !this.isComplete(k));
@@ -249,6 +248,10 @@
       if (i < 0 || i >= this.trials.length) return;
       clearTimeout(this.mediaRetry);
       this.loadingClips = true;
+      if (this.sampleClock) this.st[this.i].active_ms = this.activeBase + this.sampleClock.stop();
+      this.activeBase = this.st[i].active_ms;
+      this.sampleClock = window.studyUI.visibleClock();
+      this.openedLocal = window.studyUI.localTime();
       this.i = i; this.dims = null; const my = ++this.nav;
       if (this.group) { this.group.destroy(); this.group = null; }
       const t = this.trials[i];
@@ -373,20 +376,23 @@
         setTimeout(() => { if (this.i === k && !this.finished) this.go(k + 1); }, 450);
       }
     }
-    sendAnswer(ev) {
+    sendAnswer(ev, clickedSide = null) {
       const st = this.st[this.i], t = this.trials[this.i];
       if (!st.choice) return;   // probes picked first are kept and sent with the first left/right answer
-      const tele = Object.assign({}, st.tele, { trusted: ev ? ev.isTrusted : null, layout: this.lay && this.lay.mode, scale: this.scale,
+      st.active_ms = this.activeBase + this.sampleClock.read();
+      const tele = Object.assign({}, st.tele, { sample_opened_local: this.openedLocal, saved_local: window.studyUI.localTime(),
+        answer_click: clickedSide, trusted: ev ? ev.isTrusted : null, layout: this.lay && this.lay.mode, scale: this.scale,
         viewport: [innerWidth, innerHeight], dims: this.dims, honeypot: this.hp || 0, webdriver: !!navigator.webdriver });
       this.session.api.answer({ trial_id: t.id, choice: st.choice, first_choice: st.first, n_changes: st.n_changes, probes: st.probes,
         active_ms: Math.round(st.active_ms), loops: Number(st.loops.toFixed(2)), tele });
     }
     choose(side, ev) {
       const st = this.st[this.i];
-      if (!st.unlocked || st.choice === side) return;
+      if (!st.unlocked || this.finished) return;
+      if (st.choice === side) { this.sendAnswer(ev, side); return; }
       const prev = st.choice; st.choice = side;
       if (prev == null) st.first = side; else st.n_changes++;
-      this.sendAnswer(ev);
+      this.sendAnswer(ev, side);
       this.refresh();
       this.maybeAdvance();
     }
@@ -415,7 +421,7 @@
       if (this.finished) return;
       this.el.submit.disabled = true; this.el.hint.textContent = "Saving…";
       const r = await this.session.api.finish({ early: early || !!this.earlyOk });
-      if (r.ok) { this.finished = true; ++this.nav; clearTimeout(this.mediaRetry); if (this.group) this.group.destroy(); this.onFinished(r, { early, answered: this.st.filter((s, k) => this.isComplete(k)).length, total: this.trials.length }); return; }
+      if (r.ok) { this.finished = true; this.sampleClock.stop(); ++this.nav; clearTimeout(this.mediaRetry); if (this.group) this.group.destroy(); this.onFinished(r, { early, answered: this.st.filter((s, k) => this.isComplete(k)).length, total: this.trials.length }); return; }
       const missing = new Set(r.missing || []);
       const firstMissing = this.trials.findIndex(t => missing.has(t.id));
       this.refresh();

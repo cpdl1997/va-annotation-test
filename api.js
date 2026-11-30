@@ -103,16 +103,21 @@
       onStatus: (cb) => q.onStatus(cb),
       pending: () => q.items.length,
       async start() {
+        const opened = window.studyUI?.localTime();
         const r = await withRetry(() => postJson("/start", {
+          opened_local: opened,
           pid: session.pid, study_id: session.study_id, session_id: session.session_id,
           set: S.PLAYLIST_SET, client: session.client
         }));
-        if (r.status === "qualification") token = r.token;
-        if (r.status === "active") {
+        if (r.status === "qualification" || r.status === "active") {
           token = r.token;
           // The credential already belongs to one verified submission. Never persist it or the entry URL.
           const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
           const fingerprint = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+          if (r.status === "qualification") {
+            r.draftKey = "study-qt-draft-" + fingerprint;
+            return r;
+          }
           q = new Queue(["study-v2", S.WORKER_URL, S.PLAYLIST_SET, fingerprint].join("|"), send);
           for (const item of [...Object.values(q.failed), ...q.items]) {
             r.answers[item.trial_id] = { ...r.answers[item.trial_id], ...item };
@@ -127,8 +132,9 @@
       shown(trial_id) { if (token) withRetry(() => postJson("/shown", { token, trial_id }, 8000), 4).catch(() => {}); },   // best effort; /answer repairs a miss
       heartbeat() { if (token) postJson("/heartbeat", { token }, 8000).catch(() => {}); },
       async finish(opts = {}) {
+        const submitted = window.studyUI?.localTime();
         if (!(await q.drain())) return { ok: false, error: "unsent answers", missing: [] };
-        try { return await withRetry(() => postJson("/finish", { token, early: !!opts.early })); }
+        try { return await withRetry(() => postJson("/finish", { token, early: !!opts.early, submitted_local: submitted })); }
         catch (e) { return { ok: false, error: e.message, missing: (e.body && e.body.missing) || [] }; }
       }
     };
