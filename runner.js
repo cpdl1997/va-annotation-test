@@ -255,7 +255,7 @@
       this.i = i; this.dims = null; const my = ++this.nav;
       if (this.group) { this.group.destroy(); this.group = null; }
       const t = this.trials[i];
-      this.el.prompt.innerHTML = `<b>Editing instruction:</b> ${esc(t.prompt)}`;
+      this.el.prompt.innerHTML = `<b>Editing instruction:</b> ${esc(window.studyUI.editingInstruction(t.prompt))}`;
       this.el.q.textContent = "Which edited video is better overall?";
       this.renderProbes(t); this.applyLayout();
       this.el.err.style.display = "none";
@@ -275,6 +275,7 @@
       this.st[i].tele.fallbacks = this.clips.fallbacks;
       const mk = (label, url, key) => { const d = document.createElement("div"); d.className = "tile " + (key === "S" ? "src" : "edit");
         d.innerHTML = `<div class="label">${label}</div><div class="frame"><video muted playsinline loop preload="auto"></video></div>`;
+        if (key === "S") d.querySelector(".frame").prepend(d.querySelector(".label"));
         const v = d.querySelector("video"); v.dataset.key = key; v.src = url; return { d, v }; };
       const S_ = mk("Original video (not edited)", urls[0], "S"), A_ = mk("Left video (edited)", urls[1], "L"), B_ = mk("Right video (edited)", urls[2], "R");
       this.tiles = [S_, A_, B_];

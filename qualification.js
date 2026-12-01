@@ -200,11 +200,12 @@ window.runQualification = function ({container, initial, media, send, onDone, dr
       const t = state.trial, prior = state.answer;
       if(state.course) heading(state.position < 6 ? "6 of 7 · Content check "+(state.position-2)+" of 3" : "7 of 7 · Gold-standard pair "+(state.position-5)+" of 6");
       else heading((state.practice ? "Practice " + (state.position+1) + " of 3" : "Comparison " + (state.position-2) + " of 9"));
-      para(t.prompt);
+      para(window.studyUI.editingInstruction(t.prompt));
       const strip = make("div"); strip.className="qualification-videos"; page.append(strip);
       const videos = {};
-      for (const [key,label] of [["left","Left edit"],["source","Original"],["right","Right edit"]]) {
+      for (const [key,label] of [["left","Left edit"],["source","Original video (not edited)"],["right","Right edit"]]) {
         const tile=make("div"), video=make("video"); video.muted=true; video.playsInline=true; video.loop=true; video.preload="auto";
+        if (key === "source") tile.className = "src";
         tile.append(make("strong",label),video); strip.append(tile); videos[key]=video;
       }
       let draft;

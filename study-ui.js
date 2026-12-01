@@ -21,7 +21,19 @@
     return {read, stop() { document.removeEventListener("visibilitychange", read); return read(); }};
   }
 
-  window.studyUI = {localTime, visibleClock};
+  function editingInstruction(prompt) {
+    if (typeof prompt === "string") {
+      if (!prompt.trimStart().startsWith("{")) return prompt;
+      try { prompt = JSON.parse(prompt); }
+      catch { return "Editing instruction unavailable."; }
+    }
+    for (const field of [prompt?.detail, prompt?.change]) {
+      if (typeof field === "string" && field.trim()) return field.trim();
+    }
+    return "Editing instruction unavailable.";
+  }
+
+  window.studyUI = {localTime, visibleClock, editingInstruction};
   const picker = document.querySelector("#study-theme");
   if (!picker) return;
   const system = matchMedia("(prefers-color-scheme: dark)");
