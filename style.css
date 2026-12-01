@@ -105,3 +105,5 @@ select, input { font: inherit; accent-color: var(--accent); }
 #study-shell { min-height: 100vh; display: flex; flex-direction: column; }
 #study-shell > #root { flex: 1; }
 #study-shell > #root:has(> #app) { display: flex; flex-direction: column; }
+.rehearsal-count { display: flex; align-items: center; gap: 1rem; margin-top: .5rem; }
+.rehearsal-count input { width: min(24rem, 65%); }

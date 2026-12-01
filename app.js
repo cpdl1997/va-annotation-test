@@ -104,13 +104,37 @@
     if (!Array.isArray(trials) || !trials.length) throw new Error("empty playlist");
   } catch (e) { message("<h3>Could not load the study (" + esc(e.message) + "). Please contact the researcher.</h3>"); return; }
 
-  const nLimit = dev ? parseInt(q.get("n"), 10) : NaN;
-  const shortened = nLimit > 0 && nLimit < trials.length;
-  if (shortened) trials = trials.slice(0, nLimit);
   session.answers = started.answers || {};
+  let rehearsalCount;
+  if (S.ALLOW_DEV) {
+    const total = trials.length;
+    const minimum = trials.reduce((n, t, i) => session.answers[t.id] ? i + 1 : n, 1);
+    const key = ["rehearsal-count", S.WORKER_URL, S.PLAYLIST_SET, pid, started.playlist_id].join("|");
+    let previous;
+    try { previous = localStorage.getItem(key); } catch {}
+    const suggested = Number(q.get("n") || previous);
+    const initial = Number.isInteger(suggested) && suggested >= 1 ? Math.min(total, Math.max(minimum, suggested)) : total;
+    const selected = page(`<h2>Main-study rehearsal</h2>
+      <label for="rehearsal-count">Number of main-study comparisons</label>
+      <div class="rehearsal-count"><input id="rehearsal-count" type="range" min="${minimum}" max="${total}" step="1" value="${initial}">
+      <output for="rehearsal-count" id="rehearsal-value">${initial} of ${total}</output></div>
+      ${minimum > 1 ? "<p>The minimum includes your saved answers.</p>" : ""}`, "Start comparisons");
+    const slider = root.querySelector("#rehearsal-count");
+    slider.oninput = () => { root.querySelector("#rehearsal-value").value = slider.value + " of " + total; };
+    await selected;
+    const count = slider.valueAsNumber;
+    try { localStorage.setItem(key, String(count)); } catch {}
+    const link = new URL(location.href);
+    link.searchParams.set("n", String(count));
+    try { history.replaceState(history.state, "", link); } catch { /* Some local previews restrict URL updates. */ }
+    if (count < total) {
+      rehearsalCount = count;
+      trials = trials.slice(0, count);
+    }
+  }
   root.innerHTML = "";
   window.startRunner({
-    container: root, trials, api, session, dev, earlyOk: shortened, videoBase: S.VIDEO_BASE_URL,
+    container: root, trials, api, session, dev, rehearsalCount, videoBase: S.VIDEO_BASE_URL,
     onFinished: (res, info) => done(res.code, info.early ? `Dev early submit: ${info.answered} of ${info.total} answered.` : ""),
   });
 })();

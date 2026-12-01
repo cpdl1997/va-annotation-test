@@ -134,7 +134,7 @@
       async finish(opts = {}) {
         const submitted = window.studyUI?.localTime();
         if (!(await q.drain())) return { ok: false, error: "unsent answers", missing: [] };
-        try { return await withRetry(() => postJson("/finish", { token, early: !!opts.early, submitted_local: submitted })); }
+        try { return await withRetry(() => postJson("/finish", { token, early: !!opts.early, rehearsal_count: opts.rehearsalCount, submitted_local: submitted })); }
         catch (e) { return { ok: false, error: e.message, missing: (e.body && e.body.missing) || [] }; }
       }
     };

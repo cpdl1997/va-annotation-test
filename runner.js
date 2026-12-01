@@ -420,7 +420,7 @@
     async submit(early) {
       if (this.finished) return;
       this.el.submit.disabled = true; this.el.hint.textContent = "Saving…";
-      const r = await this.session.api.finish({ early: early || !!this.earlyOk });
+      const r = await this.session.api.finish({ early, rehearsalCount: this.rehearsalCount });
       if (r.ok) { this.finished = true; this.sampleClock.stop(); ++this.nav; clearTimeout(this.mediaRetry); if (this.group) this.group.destroy(); this.onFinished(r, { early, answered: this.st.filter((s, k) => this.isComplete(k)).length, total: this.trials.length }); return; }
       const missing = new Set(r.missing || []);
       const firstMissing = this.trials.findIndex(t => missing.has(t.id));
